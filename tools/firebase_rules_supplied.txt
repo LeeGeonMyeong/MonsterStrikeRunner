@@ -1,0 +1,30 @@
+DummyIAP 가 쓰는 Firebase Realtime Database 규칙
+
+Firebase 콘솔 > Realtime Database > 규칙 탭에서, "rules" 안의 마지막 블록 (예: adstats) 의 닫는 } 뒤에
+쉼표를 찍고 아래 두 블록을 붙여 넣은 뒤 게시.
+
+    "wallets": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        "coins": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000"
+        },
+        "$other": { ".validate": false }
+      }
+    },
+    "purchases": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$tx": {
+          ".write": "auth != null && auth.uid === $uid && !data.exists()",
+          ".validate": "newData.hasChildren(['product', 'time'])"
+        }
+      }
+    }
+
+뜻
+  wallets     본인만 읽고 쓰기. coins 는 0 이상 100000 이하의 숫자만
+  purchases   본인만 읽기. 같은 거래 번호로는 한 번만 쓰기 (수정, 삭제 불가)
+
+테스트하다 구매 기록을 지우려면 Firebase 콘솔의 데이터 탭에서 purchases > 해당 uid 를 직접 지움.

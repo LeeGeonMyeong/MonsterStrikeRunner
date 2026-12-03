@@ -24,7 +24,7 @@ public class GameManager : MonoBehaviour
     private static int completedRuns;
     private static float lastInterstitial = -999f;
     private bool rewardGranted, rewardPending, restarting;
-    private Button doubleButton;
+    private Button doubleButton,coinDoubleButton;
     public int ItemScore { get; private set; }
     public int ItemsCollected { get; private set; }
     public float ElapsedTime => elapsed;
@@ -105,6 +105,9 @@ public class GameManager : MonoBehaviour
         result = MakeText("Result", gameOverPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 165f), new Vector2(460f, 245f), 30);
         doubleButton = MakeControlButton("DoubleScoreButton", gameOverPanel.transform, new Vector2(0, -5), new Vector2(340,65), "광고 보고 점수 2배", new Vector2(.5f,.5f));
         doubleButton.onClick.AddListener(WatchAdForDouble);
+        coinDoubleButton=MakeControlButton("CoinDoubleButton",gameOverPanel.transform,new Vector2(0,65),new Vector2(340,60),"코인 30개로 점수 2배",new Vector2(.5f,.5f));
+        coinDoubleButton.onClick.AddListener(SpendCoinsForDouble);
+        result.rectTransform.anchoredPosition=new Vector2(0,210);
         GameObject buttonObject = new GameObject("RestartButton", typeof(RectTransform), typeof(Image), typeof(Button));
         buttonObject.transform.SetParent(gameOverPanel.transform, false);
         Place((RectTransform)buttonObject.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -85f), new Vector2(280f, 80f));
@@ -117,7 +120,7 @@ public class GameManager : MonoBehaviour
         Text cloudStatus = MakeText("CloudStatus", gameOverPanel.transform, new Vector2(.5f,.5f), new Vector2(0,-165), new Vector2(460,55), 18);
         RunnerFirebase.Instance?.BindStatus(cloudStatus);
         Button menu = MakeControlButton("MenuButton", gameOverPanel.transform, new Vector2(0,-240), new Vector2(280,60), "Menu", new Vector2(.5f,.5f));
-        menu.onClick.AddListener(() => RunnerFirebase.Instance.ReturnToMenu());
+        menu.onClick.AddListener(() => { if(!rewardPending&&!restarting&&!DummyIAP.Busy)RunnerFirebase.Instance.ReturnToMenu(); });
         gameOverPanel.SetActive(false);
         BuildStartScreen();
         BuildTutorial();
@@ -137,7 +140,10 @@ public class GameManager : MonoBehaviour
     {
         UpdateFeedback();
         if (State == RunState.Ended && doubleButton != null)
+        {
             doubleButton.gameObject.SetActive(!rewardGranted && !rewardPending && !restarting && DummyAds.Instance != null && DummyAds.Instance.IsRewardedReady());
+            coinDoubleButton.gameObject.SetActive(!rewardGranted&&!rewardPending&&!restarting&&DummyIAP.Ready&&!DummyIAP.Busy&&DummyIAP.Coins>=30);
+        }
         if (!IsPlaying) return;
         elapsed = Mathf.Min(duration, elapsed + Time.deltaTime);
         RefreshStatus();
@@ -174,7 +180,7 @@ public class GameManager : MonoBehaviour
     {
         if (restarting || rewardPending || (DummyAds.Instance != null && DummyAds.Instance.IsShowing)) return;
         restarting = true;
-        if (CanShowInterstitial(completedRuns, Time.realtimeSinceStartup, lastInterstitial, adCooldown, DummyAds.Instance != null && DummyAds.Instance.IsInterstitialReady()))
+        if ((DummyIAP.Instance==null||DummyIAP.Ready) && !DummyIAP.IsOwned("no_ads") && CanShowInterstitial(completedRuns, Time.realtimeSinceStartup, lastInterstitial, adCooldown, DummyAds.Instance != null && DummyAds.Instance.IsInterstitialReady()))
         {
             lastInterstitial = Time.realtimeSinceStartup;
             RunnerFirebase.Instance?.CountAd("interstitial");
@@ -196,15 +202,24 @@ public class GameManager : MonoBehaviour
         DummyAds.Instance.ShowRewarded(OnRewardClosed);
     }
     private void OnRewardClosed(bool earned)
+        => CompleteDouble(earned,true);
+    private void CompleteDouble(bool earned,bool watchedAd)
     {
         if (!rewardPending) return;
         rewardPending = false;
         if (!earned || rewardGranted || State != RunState.Ended) return;
         rewardGranted = true;
-        RunnerFirebase.Instance?.CountAd("rewarded");
-        result.text = "광고 보상 완료!\n최종 점수 " + CurrentScore + "\n처치 " + Kills + " / 놓침 " + Misses + "\n아이템 " + ItemsCollected + "개 / 보너스 " + ItemScore;
+        if(watchedAd)RunnerFirebase.Instance?.CountAd("rewarded");
+        result.text = (watchedAd?"광고 보상 완료!":"코인 보상 완료!")+"\n최종 점수 " + CurrentScore + "\n처치 " + Kills + " / 놓침 " + Misses + "\n아이템 " + ItemsCollected + "개 / 보너스 " + ItemScore;
         doubleButton.gameObject.SetActive(false);
+        coinDoubleButton.gameObject.SetActive(false);
         RunnerFirebase.Instance?.SaveBest(CurrentScore);
+    }
+    public void SpendCoinsForDouble()
+    {
+        if(State!=RunState.Ended||rewardPending||rewardGranted||restarting||DummyIAP.Busy)return;
+        rewardPending=true;
+        DummyIAP.Spend(30,ok=>{if(this==null)return;CompleteDouble(ok,false);});
     }
     private void OnDestroy() { if (Instance == this) Instance = null; }
     public void StartGame()

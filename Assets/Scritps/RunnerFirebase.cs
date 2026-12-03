@@ -197,11 +197,21 @@ public sealed class RunnerFirebase : MonoBehaviour
     void Failed(long code) { Status("Save failed (" + code + "). Retry from Menu."); Debug.LogWarning("Firebase score save failed, HTTP " + code); }
     public void Logout()
     {
-        if (busy) { Status("Please wait..."); return; }
+        if (busy || DummyIAP.Busy) { Status("Please wait..."); return; }
+        DummyIAP.ResetSession();
         Uid = token = ""; expires = 0; SceneManager.LoadScene("Login");
     }
     public void ReturnToMenu() { SceneManager.LoadScene("Menu"); }
     public void BindStatus(Text target) { message = target; Status(GuestName); }
+    public void PrepareShop(Action<string,string> callback) { StartCoroutine(ShopIdentity(callback)); }
+    IEnumerator ShopIdentity(Action<string,string> callback)
+    {
+        while(busy)yield return null;
+        busy=true;
+        if(token=="" || Time.realtimeSinceStartupAsDouble>=expires)yield return Authenticate();
+        busy=false;
+        if(token!="")callback(Uid,token);
+    }
     void BuildScreen(bool isLogin)
     {
         if (!isLogin && Uid == "") { SceneManager.LoadScene("Login"); return; }
@@ -218,18 +228,19 @@ public sealed class RunnerFirebase : MonoBehaviour
         else
         {
             RetryAds();
+            canvasObject.AddComponent<RunnerShop>();
             Button(canvas.transform, "게임 시작", -65, () => SceneManager.LoadScene("SampleScene"));
             Button(canvas.transform, "Retry save", -155, () => { SaveBest(PlayerPrefs.GetInt(pendingKey, 0)); RetryAds(); });
             Button(canvas.transform, "Logout", -245, Logout);
         }
     }
-    static Text Label(Transform parent, string text, float y, int size)
+    internal static Text Label(Transform parent, string text, float y, int size)
     {
         var obj = new GameObject("Label", typeof(Text)); obj.transform.SetParent(parent, false);
         var label = obj.GetComponent<Text>(); label.font = Resources.Load<Font>("Fonts/RunnerKorean"); label.fontSize = size; label.alignment = TextAnchor.MiddleCenter; label.color = Color.white; label.text = text; label.raycastTarget = false;
         var rect = label.rectTransform; rect.anchorMin = rect.anchorMax = new Vector2(.5f,.5f); rect.sizeDelta = new Vector2(450,140); rect.anchoredPosition = new Vector2(0,y); return label;
     }
-    static Button Button(Transform parent, string text, float y, UnityEngine.Events.UnityAction action)
+    internal static Button Button(Transform parent, string text, float y, UnityEngine.Events.UnityAction action)
     {
         var obj = new GameObject(text, typeof(Image), typeof(Button)); obj.transform.SetParent(parent,false);
         var rect = obj.GetComponent<RectTransform>(); rect.anchorMin = rect.anchorMax = new Vector2(.5f,.5f); rect.sizeDelta = new Vector2(320,70); rect.anchoredPosition = new Vector2(0,y);
